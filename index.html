@@ -142,23 +142,19 @@
   "use strict";
   // Same-origin apps (all under amedents.github.io) — so this page can read their localStorage.
   const APPS=[
-    {key:"calwt_v1",        name:"Calorie & Weight", path:"calorie-companion", glyph:"◐", a1:"#5b8cff", a2:"#3ecf8e"},
     {key:"tobuy_v1",        name:"To-Buy list",      path:"to-buy",            glyph:"✓", a1:"#3ecf8e", a2:"#5b8cff"},
-    {key:"twlive_v1",       name:"Twitch Live Check",path:"twitch-live",       glyph:"●", a1:"#9146ff", a2:"#eb0400"},
     {key:"aniradar_v1",     name:"Anime Radar",      path:"anime-radar",       glyph:"◎", a1:"#7c9cff", a2:"#a06bff"},
     // Forza Tune Calc deliberately NOT listed here: still published & reachable at its direct URL
     // (https://amedents.github.io/forza-tune-calc/), just hidden from the Hub launcher per user request.
-    {key:"readmark_v1",     name:"ReadMark",         path:"readmark",          glyph:"▤", a1:"#3fd0a8", a2:"#142632"},
+    // Calorie & Weight, Twitch Live Check, ReadMark, Paper Trader and Screen Share are deregistered the same way,
+    // at the user's request: still published at their direct URLs. Data already saved under their keys stays on
+    // the device untouched, but Backup-All no longer exports or imports it - re-adding a line brings it back.
     // tool:true DELIBERATELY. Its localStorage holds the AES key that decrypts the build machine's
     // snapshots, and a tile with a live `key` puts whatever sits under it into every Backup-All export -
     // files that then travel over LocalSend. Nothing here is worth backing up anyway: losing the pairing
     // costs one paste from the PC.
     {key:"queue_board_web_v1", name:"Queue Board",    path:"queue-board-web",   glyph:"≡", a1:"#4A9EFF", a2:"#3FB950", tool:true},
-    // tool:true for the same reason as the Queue Board: its storage holds the key to the trading snapshot.
-    {key:"paper_trader_v1",  name:"Paper Trader",     path:"paper-trader",      glyph:"↗", a1:"#4A9EFF", a2:"#004F98", tool:true},
-    // tool:true for the same reason: its storage holds the device key that opens the PC's screen.
-    {key:"screen_share_v1",  name:"Screen Share",     path:"screen-share",      glyph:"▭", a1:"#5b8cff", a2:"#2b4fa8", tool:true},
-    // tool:true for the same reason: its storage holds the key to the HoMM3 council messages on the PC.
+    // tool:true for the same reason as the Queue Board: its storage holds the key to the HoMM3 council messages on the PC.
     {key:"council_mail_v1",  name:"Council",          path:"council-mail",      glyph:"✉︎", a1:"#9a6b1f", a2:"#5a3d10", tool:true}
   ];
   const BASE="https://amedents.github.io/";
@@ -315,7 +311,7 @@
    SW can't refresh them. On resume/focus, refetch this page; if its build token changed, reload once.
    BUILD is the literal placeholder in the source (feature inert) and is stamped to a unique id at publish. */
 (function(){
-  var BUILD="20261206093256";
+  var BUILD="20261206203704";
   if(BUILD.indexOf("APP_BUILD")>-1) return;            // unstamped (local/dev) -> disabled
   var busy=false;
   function check(){
