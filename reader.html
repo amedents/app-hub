@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>X Reader</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#11151d;color:#f3f6fb;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(100%,460px);margin:auto;padding:clamp(16px,5vw,24px);padding-bottom:max(24px,env(safe-area-inset-bottom))}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1,h2,p{margin:0}
+h1{font-size:24px;letter-spacing:-.6px}
+h2,label{font-size:16px;font-weight:600}
+p,small{color:#adbcd0;font-size:15px}
+button,input{font:inherit;color:inherit;min-height:50px;border-radius:14px;border:0;padding:10px 12px}
+button{background:#28313f;font-weight:600;cursor:pointer;touch-action:manipulation}
+button:active:enabled{background:#42516a}
+button:disabled{opacity:.42;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #95c8ff;outline-offset:3px}
+input{display:block;width:100%;margin-top:7px;background:#1b222e;border:1px solid #697b94;font-size:19px}
+label{display:block;margin:20px 0}
+#code{letter-spacing:.24em}
+.primary,button[aria-pressed=true]{background:#66e4cf;color:#0b2723}
+.primary:active:enabled,button[aria-pressed=true]:active{background:#97f4e3}
+#pair,#restart{width:100%}
+#power{color:#86ead9;min-width:106px}
+#power.on,#error{color:#ff9298}
+#error{margin:16px 0}
+#display,form{margin-top:24px}
+#display{background:#1b222e;border-radius:20px;padding:24px;text-align:center}
+svg{width:26px;height:26px;fill:currentColor;display:block;margin:auto}
+#wave{color:#66e4cf;width:60px;height:44px;margin:0 auto 12px}
+#status{font-size:23px;font-weight:600}
+#time{margin-top:4px;font-variant-numeric:tabular-nums}
+.transport{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:10px;margin:20px 0 10px}
+.transport button{padding:14px 0;font-size:14px}
+.transport svg{margin-bottom:5px}
+#voices{margin-top:26px}
+#voices button{flex:1}
+#pending{color:#86ead9;font-size:14px}
+#voices .row+ .row{margin-top:10px}
+#forget{display:block;margin:20px auto 0;color:#adbcd0;font-size:14px;background:none}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>X Reader</h1><p id="connection" role="status">Phone pairing</p></div>
+  <button id="power" hidden></button>
+</header>
+<p id="error" role="alert" hidden></p>
+<form id="setup">
+  <label>PC address<input id="address" type="text" inputmode="url" autocomplete="off" required maxlength="15"></label>
+  <label>Pairing code<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+  <button id="pair" class="primary">Pair with PC</button>
+</form>
+<section id="controls" hidden>
+  <div id="display">
+    <svg id="wave" viewBox="0 0 60 44" aria-hidden="true">
+      <path d="M5 19v6 M15 11v22 M25 3v38 M35 14v16 M45 8v28 M55 19v6" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+    </svg>
+    <div id="status" role="status"></div>
+    <p id="time"></p>
+  </div>
+  <div class="transport">
+    <button id="previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h3v16H4zm16 0L8 12l12 8z"/></svg>Previous</button>
+    <button class="primary" id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="icon"/></svg><span></span></button>
+    <button id="next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4h3v16h-3zM4 4l12 8-12 8z"/></svg>Next</button>
+  </div>
+  <button id="restart">Restart post</button>
+  <div id="voices">
+    <div class="row"><h2>Narrator</h2><span id="pending"></span></div>
+    <div class="row"><button id="Owen">Owen</button><button id="Maya">Maya</button></div>
+  </div>
+</section>
+<button id="forget" hidden>Forget PC</button>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const key="x_reader_v1";
+let pc, timer, busy=false, state, sequence=0;
+function home(ip){
+  const parts=ip.split(".");
+  if(parts.length!==4 || !parts.every(s=>/^(0|[1-9]\d{0,2})$/.test(s) && +s<=255)) return false;
+  const [a,b]=parts.map(Number);
+  return a===10 || (a===192 && b===168) || (a===172 && b>=16 && b<=31);
+}
+function error(message){
+  $("error").textContent=message;
+  $("error").hidden=!message;
+}
+function setup(){
+  clearTimeout(timer);
+  pc=state=null;
+  $("connection").textContent="Phone pairing";
+  $("controls").hidden=$("power").hidden=$("forget").hidden=true;
+  $("setup").hidden=false;
+  $("code").value="";
+}
+function render(s){
+  state=s;
+  $("connection").textContent="Connected to PC";
+  $("controls").hidden=$("power").hidden=false;
+  const on=s.power==="On";
+  $("power").textContent={Off:"Turn on",Starting:"Cancel",On:"Turn off",Stopping:"Turning off…"}[s.power];
+  $("power").classList.toggle("on",on);
+  $("power").disabled=s.power==="Stopping";
+  $("status").textContent=s.status || (s.power==="Stopping"?"Turning off…":"Off");
+  $("time").textContent=s.post?"Post "+s.post+" · "+s.elapsed:"";
+  $("play").disabled=!on;
+  $("play").querySelector("span").textContent=s.playing?"Pause":"Play";
+  $("icon").setAttribute("d",s.playing?"M5 4h5v16H5zm9 0h5v16h-5z":"M6 3l14 9-14 9z");
+  $("previous").disabled=!s.navigate || s.post<=1;
+  $("next").disabled=$("restart").disabled=!s.navigate;
+  $("pending").textContent=s.pending;
+  for(const name of ["Owen","Maya"]) $(name).setAttribute("aria-pressed",s.voice===name);
+}
+async function request(ip,action,credential){
+  const controller=new AbortController();
+  const limit=setTimeout(()=>controller.abort(),5000);
+  try{
+    const response=await fetch("https://"+ip+":8796/"+action,{
+      method:"POST",headers:{Authorization:"Bearer "+credential},credentials:"omit",
+      cache:"no-store",redirect:"error",signal:controller.signal
+    });
+    if(response.status===401) return null;
+    if(!response.ok) throw new Error("Remote returned "+response.status);
+    return await response.json();
+  }finally{clearTimeout(limit)}
+}
+async function refresh(action="state"){
+  if(!pc || busy) return;
+  clearTimeout(timer);
+  const target=pc, current=++sequence;
+  const command=action!=="state";
+  if(command){
+    busy=true;
+    $("controls").inert=$("power").disabled=true;
+  }
+  $("setup").hidden=true;
+  $("forget").hidden=false;
+  try{
+    const data=await request(target.ip,action,target.token);
+    if(target!==pc || current!==sequence) return;
+    if(!data){
+      setup();
+      localStorage.removeItem(key);
+      error("Pairing expired.");
+      return;
+    }
+    error("");
+    render(data);
+  }catch(e){
+    if(target!==pc || current!==sequence) return;
+    $("connection").textContent="Disconnected";
+    $("power").hidden=$("controls").hidden=true;
+    error("Can’t reach X Reader on the home network.");
+  }finally{
+    if(command) busy=$("controls").inert=false;
+    if(target===pc && current===sequence && !document.hidden)
+      timer=setTimeout(()=>refresh(),$("controls").hidden?4000:1500);
+  }
+}
+$("setup").onsubmit=async event=>{
+  event.preventDefault();
+  const ip=$("address").value.trim();
+  if(!home(ip)) return error("Invalid home network address.");
+  $("pair").disabled=true;
+  error("");
+  try{
+    const result=await request(ip,"pair",$("code").value);
+    if(!result) return error("Incorrect or expired pairing code.");
+    const paired={ip,token:result.token};
+    localStorage.setItem(key,JSON.stringify(paired));
+    pc=paired;
+    $("code").value="";
+    await refresh();
+  }catch(e){
+    error(e instanceof DOMException && e.name!=="AbortError"?"Couldn’t save pairing.":"Can’t reach X Reader on the home network.");
+  }finally{$("pair").disabled=false}
+};
+$("forget").onclick=()=>{setup();error("");localStorage.removeItem(key)};
+$("power").onclick=()=>refresh(state.power==="Off"?"on":"off");
+$("play").onclick=()=>refresh(state.playing?"pause":"play");
+for(const action of ["previous","restart","next","Owen","Maya"]) $(action).onclick=()=>refresh(action);
+document.addEventListener("visibilitychange",()=>{
+  clearTimeout(timer);
+  if(!document.hidden) refresh();
+});
+try{
+  const saved=JSON.parse(localStorage.getItem(key));
+  if(saved && home(saved.ip) && /^[a-f0-9]{64}$/.test(saved.token)){
+    pc=saved;
+    $("address").value=pc.ip;
+    $("connection").textContent="Connecting…";
+    refresh();
+  }
+}catch(e){error("Couldn’t read the saved pairing.")}
+</script>
+</body>
+</html>

@@ -31,7 +31,6 @@
   .wrap{max-width:760px;margin:0 auto}
   header{margin-bottom:6px}
   h1{font-size:22px;margin:0;letter-spacing:.2px}
-  .sub{color:var(--muted);font-size:13px}
   h2{font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);margin:22px 0 12px}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   @media(max-width:560px){.grid{grid-template-columns:1fr}body{padding:14px}}
@@ -52,7 +51,6 @@
   .hint{font-size:12.5px;color:var(--muted);margin-top:10px;line-height:1.55}
   .total{font-size:13px;color:var(--muted);margin-top:8px}
   .total b{color:var(--txt)}
-  .footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px;line-height:1.6}
   .ok{color:var(--good)} .warnc{color:var(--warn)}
   /* In-place app overlay. Apps open in a same-origin iframe INSIDE this already-dark window — NOT a
      page navigation — so iOS never shows its white standalone page-transition frame (the flash that
@@ -99,7 +97,6 @@
 <div class="wrap">
   <header>
     <h1>My Apps</h1>
-    <div class="sub">All your private tools in one place — nothing here leaves your device.</div>
   </header>
 
   <div id="nudge" class="nudge" role="button" tabindex="0"></div>
@@ -126,9 +123,6 @@
     </div>
   </div>
 
-  <div class="footer">
-    A launcher + combined backup for your own offline apps. No accounts, no servers, no tracking.
-  </div>
 </div>
 
 <div id="ov" role="dialog" aria-modal="true" aria-label="App">
@@ -157,9 +151,11 @@
     // tool:true for the same reason as the Queue Board: its storage holds the key to the HoMM3 council messages on the PC.
     {key:"council_mail_v1",  name:"Council",          path:"council-mail",      glyph:"✉︎", a1:"#9a6b1f", a2:"#5a3d10", tool:true},
     // Keep the private dashboard pairing key out of Backup-All.
-    {key:"neuroheroes_stats_v1", name:"NeuroHeroes",   path:"neuroheroes-stats", glyph:"▥", a1:"#16817e", a2:"#263361", tool:true}
+    {key:"neuroheroes_stats_v1", name:"NeuroHeroes",   path:"neuroheroes-stats", glyph:"▥", a1:"#16817e", a2:"#263361", tool:true},
+    {key:"x_reader_v1", name:"X Reader", page:"reader.html", glyph:"♪", a1:"#66e4cf", a2:"#49a7bc", tool:true}
   ];
   const BASE="https://amedents.github.io/";
+  const appUrl=app=>app.page ? new URL(app.page,location.href).href : BASE+app.path+"/";
 
   function readKey(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
   function sizeOf(v){ return v? (v.length>=1024 ? (v.length/1024).toFixed(1)+" KB" : v.length+" B") : ""; }
@@ -182,7 +178,7 @@
     // network rather than the cache. Offline it is omitted, because there the cache is the only copy
     // there is - and a framed app's own resume-reload cannot save it: visibility and focus events fire
     // on the TOP-LEVEL document, which is this Hub, never the iframe inside it.
-    ovFrame.src=BASE+app.path+"/"+(navigator.onLine?"?v="+Date.now():"");  // same-origin: shares localStorage
+    ovFrame.src=appUrl(app)+(navigator.onLine?"?v="+Date.now():"");  // same-origin: shares localStorage
     clearTimeout(ovTimer);
     ovTimer=setTimeout(revealApp,6000);        // safety: reveal anyway if load is slow/blocked
     ovPushed=false;
@@ -224,7 +220,7 @@
     APPS.forEach(app=>{
       const v=app.tool?null:readKey(app.key); const has=!!v; if(has){ present++; bytes+=v.length; }
       // href kept as a graceful fallback (long-press / no-JS); click opens in-place to avoid the iOS flash.
-      const a=document.createElement("a"); a.className="app"; a.href=BASE+app.path+"/";
+      const a=document.createElement("a"); a.className="app"; a.href=appUrl(app);
       a.addEventListener("click",ev=>{ ev.preventDefault(); openApp(app); });
       const b=document.createElement("div"); b.className="badge"; b.style.setProperty("--a1",app.a1); b.style.setProperty("--a2",app.a2); b.textContent=app.glyph; a.appendChild(b);
       const info=document.createElement("div"); info.className="info";
@@ -313,7 +309,7 @@
    SW can't refresh them. On resume/focus, refetch this page; if its build token changed, reload once.
    BUILD is the literal placeholder in the source (feature inert) and is stamped to a unique id at publish. */
 (function(){
-  var BUILD="20261218152320";
+  var BUILD="20261218213546";
   if(BUILD.indexOf("APP_BUILD")>-1) return;            // unstamped (local/dev) -> disabled
   var busy=false;
   function check(){
