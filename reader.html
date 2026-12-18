@@ -39,10 +39,11 @@ svg{width:26px;height:26px;fill:currentColor;display:block;margin:auto}
 .transport{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:10px;margin:20px 0 10px}
 .transport button{padding:14px 0;font-size:14px}
 .transport svg{margin-bottom:5px}
-#voices{margin-top:26px}
-#voices button{flex:1}
+.choice{margin-top:20px}
+.choice button{flex:1}
 #pending{color:#86ead9;font-size:14px}
-#voices .row+ .row{margin-top:10px}
+.choice .row+ .row{margin-top:10px}
+#audioError{color:#ff9298;margin-top:8px}
 #forget{display:block;margin:20px auto 0;color:#adbcd0;font-size:14px;background:none}
 </style>
 </head>
@@ -72,7 +73,13 @@ svg{width:26px;height:26px;fill:currentColor;display:block;margin:auto}
     <button id="next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 4h3v16h-3zM4 4l12 8-12 8z"/></svg>Next</button>
   </div>
   <button id="restart">Restart post</button>
-  <div id="voices">
+  <div class="choice">
+    <div class="row"><h2>Audio output</h2></div>
+    <div class="row"><button id="pc">PC</button><button id="phone">iPhone</button></div>
+    <audio id="audio" preload="none" crossorigin="anonymous"></audio>
+    <p id="audioError" role="alert" hidden></p>
+  </div>
+  <div class="choice">
     <div class="row"><h2>Narrator</h2><span id="pending"></span></div>
     <div class="row"><button id="Owen">Owen</button><button id="Maya">Maya</button></div>
   </div>
@@ -84,6 +91,72 @@ svg{width:26px;height:26px;fill:currentColor;display:block;margin:auto}
 const $=id=>document.getElementById(id);
 const key="x_reader_v1";
 let pc, timer, busy=false, state, sequence=0;
+const audio=$("audio"), session=navigator.mediaSession;
+let listening=false;
+function audioMessage(message){
+  $("audioError").textContent=message;
+  $("audioError").hidden=!message;
+}
+function detach(){
+  listening=false;
+  if(audio.hasAttribute("src")){
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+  }
+  if(session){
+    session.metadata=null;
+    session.playbackState="none";
+  }
+}
+function listen(){
+  if(!state?.ticket || !pc) return;
+  audioMessage("");
+  listening=true;
+  if(!audio.hasAttribute("src") || audio.ended || audio.error)
+    audio.src="https://"+pc.ip+":8796/audio/"+state.ticket+".mp3";
+  // Keep play() on the tap's call stack, before waiting for a control response.
+  audio.play().catch(e=>{
+    if(listening && e.name!=="AbortError") audioFailed();
+  });
+}
+function audioFailed(){
+  if(!listening) return;
+  detach();
+  audioMessage("iPhone audio disconnected.");
+  if(state?.phone && state.playing) refresh("pause");
+}
+function transport(action){
+  if(!state || busy || state.power!=="On") return;
+  if(action==="pause"){
+    listening=false;
+    audio.pause();
+  }else if(state.phone && (action==="play" || (state.playing && action!=="retry"))){
+    listen();
+  }
+  refresh(action);
+}
+audio.addEventListener("playing",()=>{
+  if(!session) return;
+  session.metadata=new MediaMetadata({title:"For you",artist:"X Reader"});
+  session.playbackState="playing";
+});
+audio.addEventListener("pause",()=>{
+  if(!audio.hasAttribute("src")) return;
+  if(session) session.playbackState="paused";
+  if(listening && audio.paused && state?.phone && state.playing) transport("pause");
+});
+audio.addEventListener("play",()=>{
+  if(!listening && state?.phone && !state.playing) transport("play");
+});
+audio.addEventListener("error",audioFailed);
+audio.addEventListener("ended",audioFailed);
+if(session){
+  for(const [name,action] of Object.entries({play:"play",pause:"pause",previoustrack:"previous",nexttrack:"next"})){
+    try{session.setActionHandler(name,()=>transport(action))}
+    catch(e){if(e.name!=="NotSupportedError") throw e}
+  }
+}
 function home(ip){
   const parts=ip.split(".");
   if(parts.length!==4 || !parts.every(s=>/^(0|[1-9]\d{0,2})$/.test(s) && +s<=255)) return false;
@@ -96,6 +169,8 @@ function error(message){
 }
 function setup(){
   clearTimeout(timer);
+  detach();
+  audioMessage("");
   pc=state=null;
   $("connection").textContent="Phone pairing";
   $("controls").hidden=$("power").hidden=$("forget").hidden=true;
@@ -112,8 +187,17 @@ function render(s){
   $("power").disabled=s.power==="Stopping";
   $("status").textContent=s.status || (s.power==="Stopping"?"Turning off…":"Off");
   $("time").textContent=s.post?"Post "+s.post+" · "+s.elapsed:"";
-  $("play").disabled=!on;
-  $("play").querySelector("span").textContent=s.playing?"Pause":"Play";
+  $("play").disabled=!on && !s.retry;
+  $("play").querySelector("span").textContent=s.retry?"Retry":s.playing?"Pause":"Play";
+  $("pc").disabled=!on;
+  $("phone").disabled=!on || !s.ticket;
+  $("phone").setAttribute("aria-pressed",!!s.phone);
+  $("pc").setAttribute("aria-pressed",!s.phone);
+  if(!s.phone || !on) detach();
+  else if(!s.playing && listening){
+    listening=false;
+    audio.pause();
+  }
   $("icon").setAttribute("d",s.playing?"M5 4h5v16H5zm9 0h5v16h-5z":"M6 3l14 9-14 9z");
   $("previous").disabled=!s.navigate || s.post<=1;
   $("next").disabled=$("restart").disabled=!s.navigate;
@@ -186,8 +270,19 @@ $("setup").onsubmit=async event=>{
 };
 $("forget").onclick=()=>{setup();error("");localStorage.removeItem(key)};
 $("power").onclick=()=>refresh(state.power==="Off"?"on":"off");
-$("play").onclick=()=>refresh(state.playing?"pause":"play");
-for(const action of ["previous","restart","next","Owen","Maya"]) $(action).onclick=()=>refresh(action);
+$("play").onclick=()=>{
+  if(state.retry){
+    if(state.phone) listen();
+    refresh("retry");
+  }else transport(state.playing?"pause":"play");
+};
+$("pc").onclick=()=>{detach();audioMessage("");refresh("pc")};
+$("phone").onclick=()=>{
+  if(state.playing) listen();
+  refresh("phone");
+};
+for(const action of ["previous","restart","next"]) $(action).onclick=()=>transport(action);
+for(const action of ["Owen","Maya"]) $(action).onclick=()=>refresh(action);
 document.addEventListener("visibilitychange",()=>{
   clearTimeout(timer);
   if(!document.hidden) refresh();
