@@ -140,6 +140,14 @@ audio.addEventListener("playing",()=>{
   if(!session) return;
   session.metadata=new MediaMetadata({title:"For you",artist:"X Reader"});
   session.playbackState="playing";
+  // iOS can rebuild Now Playing on every start or resume. Advertise post
+  // navigation once the stream is active, and clear the time-skip actions.
+  const actions={seekbackward:null,seekforward:null,play:"play",pause:"pause",
+                 previoustrack:"previous",nexttrack:"next"};
+  for(const [name,action] of Object.entries(actions)){
+    try{session.setActionHandler(name,action===null?null:()=>transport(action))}
+    catch(e){if(e.name!=="NotSupportedError") throw e}
+  }
 });
 audio.addEventListener("pause",()=>{
   if(!audio.hasAttribute("src")) return;
@@ -151,12 +159,6 @@ audio.addEventListener("play",()=>{
 });
 audio.addEventListener("error",audioFailed);
 audio.addEventListener("ended",audioFailed);
-if(session){
-  for(const [name,action] of Object.entries({play:"play",pause:"pause",previoustrack:"previous",nexttrack:"next"})){
-    try{session.setActionHandler(name,()=>transport(action))}
-    catch(e){if(e.name!=="NotSupportedError") throw e}
-  }
-}
 function home(ip){
   const parts=ip.split(".");
   if(parts.length!==4 || !parts.every(s=>/^(0|[1-9]\d{0,2})$/.test(s) && +s<=255)) return false;
