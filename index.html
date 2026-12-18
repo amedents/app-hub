@@ -155,7 +155,9 @@
     // costs one paste from the PC.
     {key:"queue_board_web_v1", name:"Queue Board",    path:"queue-board-web",   glyph:"≡", a1:"#4A9EFF", a2:"#3FB950", tool:true},
     // tool:true for the same reason as the Queue Board: its storage holds the key to the HoMM3 council messages on the PC.
-    {key:"council_mail_v1",  name:"Council",          path:"council-mail",      glyph:"✉︎", a1:"#9a6b1f", a2:"#5a3d10", tool:true}
+    {key:"council_mail_v1",  name:"Council",          path:"council-mail",      glyph:"✉︎", a1:"#9a6b1f", a2:"#5a3d10", tool:true},
+    // Keep the private dashboard pairing key out of Backup-All.
+    {key:"neuroheroes_stats_v1", name:"NeuroHeroes",   path:"neuroheroes-stats", glyph:"▥", a1:"#16817e", a2:"#263361", tool:true}
   ];
   const BASE="https://amedents.github.io/";
 
@@ -311,7 +313,7 @@
    SW can't refresh them. On resume/focus, refetch this page; if its build token changed, reload once.
    BUILD is the literal placeholder in the source (feature inert) and is stamped to a unique id at publish. */
 (function(){
-  var BUILD="20261206203704";
+  var BUILD="20261218152320";
   if(BUILD.indexOf("APP_BUILD")>-1) return;            // unstamped (local/dev) -> disabled
   var busy=false;
   function check(){
