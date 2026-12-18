@@ -92,13 +92,36 @@ const $=id=>document.getElementById(id);
 const key="x_reader_v1";
 let pc, timer, busy=false, state, sequence=0;
 const audio=$("audio"), session=navigator.mediaSession;
-let listening=false;
+let listening=false, stream=null;
+function showPosition(){
+  if(!state) return;
+  let {post,elapsed}=state;
+  if(stream && state.phone){
+    const now=Math.floor(audio.currentTime*1000);
+    const cues=state.stream===stream ? state.cues : null;
+    if(cues?.length){
+      let i=cues.length-1;
+      while(i>0 && cues[i].at>now) i--;
+      const cue=cues[i];
+      post=cue.post;
+      const ms=cue.elapsed+Math.max(0,Math.min(now-cue.at,cue.length));
+      const seconds=Math.floor(ms/1000);
+      elapsed=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+    }else if(state.playing) elapsed="0:00";
+  }
+  const label=post?"Post "+post+" · "+elapsed:"";
+  if($("time").textContent!==label) $("time").textContent=label;
+  $("previous").disabled=!state.navigate || post<=1;
+}
+audio.addEventListener("timeupdate",showPosition);
+audio.addEventListener("playing",showPosition);
 function audioMessage(message){
   $("audioError").textContent=message;
   $("audioError").hidden=!message;
 }
 function detach(){
   listening=false;
+  stream=null;
   if(audio.hasAttribute("src")){
     audio.pause();
     audio.removeAttribute("src");
@@ -109,12 +132,18 @@ function detach(){
     session.playbackState="none";
   }
 }
-function listen(){
+function streamId(){
+  return crypto.randomUUID().replaceAll("-","").slice(0,16);
+}
+function listen(replacement){
   if(!state?.ticket || !pc) return;
   audioMessage("");
   listening=true;
-  if(!audio.hasAttribute("src") || audio.ended || audio.error)
-    audio.src="https://"+pc.ip+":8796/audio/"+state.ticket+".mp3";
+  if(replacement || !audio.hasAttribute("src") || audio.ended || audio.error){
+    stream=state.clock ? replacement || streamId() : null;
+    audio.src="https://"+pc.ip+":8796/audio/"+state.ticket+".mp3"+
+      (stream?"?s="+stream:"")+(replacement?"&wait=1":"");
+  }
   // Keep play() on the tap's call stack, before waiting for a control response.
   audio.play().catch(e=>{
     if(listening && e.name!=="AbortError") audioFailed();
@@ -128,6 +157,14 @@ function audioFailed(){
 }
 function transport(action){
   if(!state || busy || state.power!=="On") return;
+  if(stream && state.phone && state.playing && ["previous","restart","next"].includes(action)){
+    // Report the old playhead before replacing the native decoder's queued MP3.
+    // Both calls must start on this tap, including from the lock screen.
+    const replacement=streamId();
+    refresh(action,replacement);
+    listen(replacement);
+    return;
+  }
   if(action==="pause"){
     listening=false;
     audio.pause();
@@ -188,7 +225,6 @@ function render(s){
   $("power").classList.toggle("on",on);
   $("power").disabled=s.power==="Stopping";
   $("status").textContent=s.status || (s.power==="Stopping"?"Turning off…":"Off");
-  $("time").textContent=s.post?"Post "+s.post+" · "+s.elapsed:"";
   $("play").disabled=!on && !s.retry;
   $("play").querySelector("span").textContent=s.retry?"Retry":s.playing?"Pause":"Play";
   $("pc").disabled=!on;
@@ -201,17 +237,20 @@ function render(s){
     audio.pause();
   }
   $("icon").setAttribute("d",s.playing?"M5 4h5v16H5zm9 0h5v16h-5z":"M6 3l14 9-14 9z");
-  $("previous").disabled=!s.navigate || s.post<=1;
+  showPosition();
   $("next").disabled=$("restart").disabled=!s.navigate;
   $("pending").textContent=s.pending;
   for(const name of ["Owen","Maya"]) $(name).setAttribute("aria-pressed",s.voice===name);
 }
-async function request(ip,action,credential){
+async function request(ip,action,credential,replacement){
   const controller=new AbortController();
   const limit=setTimeout(()=>controller.abort(),5000);
   try{
+    const headers={Authorization:"Bearer "+credential};
+    if(stream && action!=="pair")
+      headers["X-Reader-Time"]=stream+":"+Math.floor(audio.currentTime*1000)+(replacement?":"+replacement:"");
     const response=await fetch("https://"+ip+":8796/"+action,{
-      method:"POST",headers:{Authorization:"Bearer "+credential},credentials:"omit",
+      method:"POST",headers,credentials:"omit",
       cache:"no-store",redirect:"error",signal:controller.signal
     });
     if(response.status===401) return null;
@@ -219,7 +258,7 @@ async function request(ip,action,credential){
     return await response.json();
   }finally{clearTimeout(limit)}
 }
-async function refresh(action="state"){
+async function refresh(action="state",replacement){
   if(!pc || busy) return;
   clearTimeout(timer);
   const target=pc, current=++sequence;
@@ -231,7 +270,7 @@ async function refresh(action="state"){
   $("setup").hidden=true;
   $("forget").hidden=false;
   try{
-    const data=await request(target.ip,action,target.token);
+    const data=await request(target.ip,action,target.token,replacement);
     if(target!==pc || current!==sequence) return;
     if(!data){
       setup();
@@ -240,6 +279,7 @@ async function refresh(action="state"){
       return;
     }
     error("");
+    if(data.phone && !data.playing && ["previous","restart","next"].includes(action)) detach();
     render(data);
   }catch(e){
     if(target!==pc || current!==sequence) return;
@@ -249,7 +289,7 @@ async function refresh(action="state"){
   }finally{
     if(command) busy=$("controls").inert=false;
     if(target===pc && current===sequence && !document.hidden)
-      timer=setTimeout(()=>refresh(),$("controls").hidden?4000:1500);
+      timer=setTimeout(()=>refresh(),$("controls").hidden?4000:stream && state?.playing?500:1500);
   }
 }
 $("setup").onsubmit=async event=>{
